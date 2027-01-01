@@ -1,0 +1,40 @@
+server:
+  port: 8081
+jwt:
+  secret: a-string-secret-at-least-256-bits-long
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: order-actuator
+              uri: lb://ORDER-SERVICE
+              predicates:
+                - Path=/api/v1/orders/actuator,/api/v1/orders/actuator/,/api/v1/orders/actuator/**
+              filters:
+                - RewritePath=/api/v1/orders/actuator(?<remaining>/.*)?, /api/v1/actuator$\{remaining}
+            - id: order-service
+              uri: lb://ORDER-SERVICE
+              predicates:
+                - Path=/api/v1/orders/**
+              filters:
+                - name: LoggingOrderFilter
+                - name: AuthenticationFilter
+                  args:
+                    enabled: true
+
+
+            - id: inventory-service
+              uri: lb://INVENTORY-SERVICE
+              predicates:
+                - Path=/api/v1/inventory/**
+              filters:
+                - RewritePath=/api/v1/inventory/(?<remaining>.*), /api/v1/$\{remaining}
+                - AddRequestHeader=X-Custom-Header, ABCD
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: http://localhost:8761/eureka/
+  instance:
+    preferIpAddress: true

@@ -1,0 +1,71 @@
+version: "3.7"
+
+services:
+
+  zipkin-server:
+    image: openzipkin/zipkin:2.23
+    container_name: zipkin-server
+    ports:
+      - "9411:9411"
+    networks:
+      - currency-network
+
+  currency-exchange:
+    image:  in28min/mmv3-currency-exchange-service:0.0.1-SNAPSHOT
+    ports:
+      - "8000:8000"
+    networks:
+      - currency-network
+    depends_on:
+        - naming-server
+    environment:
+      EUREKA.CLIENT.SERVICE-URL.DEFAULT-ZONE: http://naming-server:8761/eureka/
+      SPRING.ZIPKIN.BASE-URL: http://zipkin-server:9411/
+      MANAGEMENT.TRACING.SAMPLING.PROBABILITY: 1.0
+      MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin-server:9411/api/v2/spans
+
+
+
+  currency-conversion:
+    image: in28min/mmv3-currency-conversion-service:0.0.1-SNAPSHOT
+    ports:
+      - "8100:8100"
+    networks:
+      - currency-network
+    depends_on:
+      - naming-server
+    environment:
+      EUREKA.CLIENT.SERVICE-URL.DEFAULT-ZONE: http://naming-server:8761/eureka/
+      SPRING.ZIPKIN.BASE-URL: http://zipkin-server:9411/
+      MANAGEMENT.TRACING.SAMPLING.PROBABILITY: 1.0
+      MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin-server:9411/api/v2/spans
+
+
+  api-gateway:
+    image: in28min/mmv3-api-gateway:0.0.1-SNAPSHOT
+    ports:
+      - "8765:8765"
+    networks:
+      - currency-network
+    depends_on:
+      - naming-server
+    environment:
+      EUREKA.CLIENT.SERVICE-URL.DEFAULT-ZONE: http://naming-server:8761/eureka/
+      SPRING.ZIPKIN.BASE-URL: http://zipkin-server:9411/
+#      EUREKA.CLIENT.SERVICE-URL.DEFAULT-ZONE: http://naming-server:8761/eureka/
+      MANAGEMENT_ZIPKIN_TRACING_ENDPOINT: http://zipkin-server:9411/api/v2/spans
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: 1.0
+
+  naming-server:
+    image:  in28min/mmv3-naming-server:0.0.1-SNAPSHOT
+    ports:
+      - "8761:8761"
+    environment:
+      EUREKA.CLIENT.REGISTER-WITH-EUREKA: FALSE
+      EUREKA.CLIENT.FETCH-REGISTRY: FALSE
+    networks:
+      - currency-network
+
+
+networks:
+  currency-network:

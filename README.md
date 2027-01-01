@@ -227,7 +227,7 @@ Add the following to `application.properties`
 spring.kafka.consumer.key-deserializer=org.apache.kafka.common.serialization.StringDeserializer
 spring.kafka.consumer.value-deserializer=org.apache.kafka.common.serialization.ByteArrayDeserializer
 ```
-
+ - "C:/docker/volumes/patient-data:/var/lib/postgresql/data"
 
 # Notification Service
 
@@ -404,4 +404,115 @@ WHERE NOT EXISTS (
 
 ```
 POSTGRES_DB=db;POSTGRES_PASSWORD=password;POSTGRES_USER=admin_user
+
+
+
+
+
+
+
+version: '3.8'
+name: patient-management
+services:
+  # -----------------------
+  # PostgreSQL Database
+  # -----------------------
+  patient-service-db:
+    image: postgres:latest
+    container_name: patient-service-db
+    environment:
+      POSTGRES_USER: pm_user
+      POSTGRES_PASSWORD: pmpassword
+      POSTGRES_DB: pm_db
+    ports:
+      - "5000:5432"
+    volumes:
+      - "C:/docker/volumes/patient-data:/var/lib/postgresql/data"
+    networks:
+      - internal
+
+  # -----------------------
+  # Kafka (KRaft mode, no ZooKeeper)
+  # -----------------------
+  kafka:
+    image: bitnami/kafka:latest
+    container_name: kafka
+    environment:
+      # KRaft mode
+      KAFKA_ENABLE_KRAFT: yes
+      KAFKA_CFG_NODE_ID: 0
+      KAFKA_CFG_PROCESS_ROLES: controller,broker
+      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: 0@kafka:9093
+      # Listeners
+      KAFKA_CFG_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_CFG_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT,PLAINTEXT:PLAINTEXT
+
+
+
+      # Allow PLAINTEXT (dev only)
+      ALLOW_PLAINTEXT_LISTENER: yes
+    ports:
+      - "9092:9092"
+      - "9094:9094"
+    networks:
+      - internal
+
+  # -----------------------
+  # Patient Service (Producer + REST + gRPC Client)
+  # -----------------------
+  patient-service:
+    build: ./patient-service
+    container_name: patient-service
+    ports:
+      - "4000:4000"
+    depends_on:
+      - patient-service-db
+      - kafka
+      - billing-service
+    environment:
+      # Database
+      SPRING_DATASOURCE_URL: jdbc:postgresql://patient-service-db:5432/pm_db
+      SPRING_DATASOURCE_USERNAME: pm_user
+      SPRING_DATASOURCE_PASSWORD: pmpassword
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_SQL_INIT_MODE: always
+
+
+      # Kafka Producer Config
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_KAFKA_TOPIC: patient-events
+
+      # Billing Service gRPC Client
+      BILLING_SERVICE_ADDRESS: billing-service
+      BILLING_SERVICE_GRPC_PORT: 9001
+    networks:
+      - internal
+
+  # -----------------------
+  # Billing Service (Consumer + gRPC Server)
+  # -----------------------
+  billing-service:
+    build: ./billing-service
+    container_name: billing-service
+    ports:
+      - "4001:4001" # REST API
+      - "9001:9001" # gRPC
+    depends_on:
+      - kafka
+    environment:
+      # Kafka Consumer Config
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_KAFKA_CONSUMER_GROUP_ID: billing-service-group
+      SPRING_KAFKA_TOPIC: patient-events
+    networks:
+      - internal
+
+# -----------------------
+# Shared Docker Network
+# -----------------------
+networks:
+  internal:
+
 ```
